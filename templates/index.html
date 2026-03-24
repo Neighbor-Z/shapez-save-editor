@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shapez.io Save Editor</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/jsoneditor/10.0.1/jsoneditor.min.css" rel="stylesheet" type="text/css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jsoneditor/10.0.1/jsoneditor.min.js"></script>
+    <style>
+        :root {
+            --bg: #f9f9fb;
+            --surface: #ffffff;
+            --primary: #2563eb;
+            --primary-hover: #1d4ed8;
+            --text: #1f2937;
+            --border: #e5e7eb;
+            --editor-bg: #f3f4f6;
+            --radius: 8px;
+            --font-main: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        body {
+            font-family: var(--font-main);
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 2rem;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            box-sizing: border-box;
+        }
+
+        h1 {
+            font-weight: 600;
+            margin-top: 0;
+            margin-bottom: 1.5rem;
+            color: #111827;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .header-controls {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .card {
+            background-color: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.5rem;
+            margin-bottom: 1rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+        }
+
+        button {
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 4px;
+            padding: 0.6rem 1.2rem;
+            font-size: 0.95rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s;
+        }
+
+        button:hover {
+            background-color: var(--primary-hover);
+        }
+
+        button:active {
+            transform: scale(0.98);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        input[type="file"] {
+            display: none;
+        }
+
+        .file-upload-lbl {
+            background-color: var(--surface);
+            color: var(--text);
+            border: 1px solid var(--border);
+            padding: 0.6rem 1.2rem;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.95rem;
+            transition: border-color 0.2s;
+        }
+
+        .file-upload-lbl:hover {
+            border-color: var(--primary);
+        }
+
+        .editor-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            overflow: hidden;
+            background-color: var(--editor-bg);
+            position: relative;
+        }
+
+        #jsoneditor {
+            flex: 1;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Overriding jsoneditor default styling a bit for our light theme */
+        .jsoneditor {
+            border: none;
+        }
+        .jsoneditor-menu {
+            background-color: var(--primary);
+            border-bottom: none;
+        }
+
+        .status-bar {
+            background-color: var(--surface);
+            padding: 0.5rem 1rem;
+            font-size: 0.85rem;
+            color: #6b7280;
+            border-top: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .loading {
+            display: none;
+            font-style: italic;
+            color: #888;
+        }
+        .loading.active {
+            display: inline-block;
+        }
+
+        .download-link {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>
+        <svg fill="currentColor" width="28" height="28" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+        Shapez.io Save Editor
+    </h1>
+
+    <div class="card header-controls">
+        <label class="file-upload-lbl">
+            Open Save File (.bin)
+            <input type="file" id="fileInput" accept=".bin">
+        </label>
+        <span id="fileName">No file selected</span>
+        
+        <div style="flex-grow: 1;"></div>
+        
+        <span class="loading" id="loader">Processing...</span>
+        <button id="saveBtn" disabled>Compile & Download</button>
+        <a id="downloadLink" class="download-link"></a>
+    </div>
+
+    <div class="editor-container">
+        <div id="jsoneditor"></div>
+        <div class="status-bar">
+            <span id="statusText">Ready</span>
+            <span id="byteCount">0 chars</span>
+        </div>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const fileName = document.getElementById('fileName');
+        const container = document.getElementById('jsoneditor');
+        const saveBtn = document.getElementById('saveBtn');
+        const loader = document.getElementById('loader');
+        const statusText = document.getElementById('statusText');
+        const byteCount = document.getElementById('byteCount');
+        const downloadLink = document.getElementById('downloadLink');
+
+        let originalFilename = "savegame.bin";
+
+        const options = {
+            mode: 'tree',
+            modes: ['code', 'form', 'text', 'tree', 'view'],
+            onChangeText: function (jsonString) {
+                if (jsonString) {
+                    byteCount.textContent = `${jsonString.length.toLocaleString()} chars`;
+                } else {
+                    byteCount.textContent = '0 chars';
+                }
+            }
+        };
+        const editor = new JSONEditor(container, options);
+
+        fileInput.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            fileName.textContent = file.name;
+            originalFilename = file.name;
+            
+            loader.classList.add('active');
+            statusText.textContent = "Uploading and parsing...";
+            saveBtn.disabled = true;
+
+            const formData = new FormData();
+            formData.append("file", file);
+
+            try {
+                const response = await fetch('/api/decode', {
+                    method: 'POST',
+                    body: formData
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    editor.set(result.data);
+                    statusText.textContent = "Parsed successfully.";
+                    statusText.style.color = "#4caf50";
+                    saveBtn.disabled = false;
+                    byteCount.textContent = `${JSON.stringify(result.data).length.toLocaleString()} chars`;
+                } else {
+                    editor.set({});
+                    statusText.textContent = "Error: " + result.error;
+                    statusText.style.color = "#f44336";
+                    byteCount.textContent = '0 chars';
+                }
+            } catch (err) {
+                statusText.textContent = "Request Error: " + err.message;
+                statusText.style.color = "#f44336";
+            } finally {
+                loader.classList.remove('active');
+            }
+        });
+
+        saveBtn.addEventListener('click', async () => {
+            loader.classList.add('active');
+            statusText.textContent = "Encoding and compressing...";
+            statusText.style.color = "#aaa";
+            saveBtn.disabled = true;
+
+            let parsedJson;
+            try {
+                parsedJson = editor.get();
+            } catch (err) {
+                statusText.textContent = "Invalid JSON. Please fix syntax errors.";
+                statusText.style.color = "#f44336";
+                loader.classList.remove('active');
+                saveBtn.disabled = false;
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/encode', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(parsedJson)
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    const blob = new Blob([result.encoded], { type: 'application/octet-stream' });
+                    const url = URL.createObjectURL(blob);
+                    downloadLink.href = url;
+                    downloadLink.download = "edited_" + originalFilename;
+                    downloadLink.click();
+                    
+                    statusText.textContent = "Save file built and downloaded.";
+                    statusText.style.color = "#4caf50";
+                } else {
+                    statusText.textContent = "Error: " + result.error;
+                    statusText.style.color = "#f44336";
+                }
+            } catch (err) {
+                statusText.textContent = "Request Error: " + err.message;
+                statusText.style.color = "#f44336";
+            } finally {
+                loader.classList.remove('active');
+                saveBtn.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
